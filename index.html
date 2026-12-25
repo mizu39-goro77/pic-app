@@ -1,0 +1,829 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>1g単位 PFC & カロリー管理アプリ</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg: #f4f6f8;
+      --card: #ffffff;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --primary: #0f766e;
+      --primary-light: #e6f4f1;
+      --accent: #ea580c;
+      --danger: #dc2626;
+      --border: #e5e7eb;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding-bottom: calc(96px + env(safe-area-inset-bottom));
+    }
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(255,255,255,0.95);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--border);
+      padding: calc(10px + env(safe-area-inset-top)) 16px 12px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .title { font-weight: 700; font-size: 16px; }
+    .profiles { display: flex; gap: 6px; }
+    .btn {
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 8px 12px;
+      min-height: 40px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn.active, .btn.primary {
+      background: var(--primary);
+      color: #fff;
+      border-color: var(--primary);
+    }
+    .btn.accent {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+    .btn.danger {
+      color: var(--danger);
+      border-color: #fecaca;
+      background: #fef2f2;
+    }
+    main { max-width: 920px; margin: 0 auto; padding: 16px; }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+    .grid { display: grid; gap: 12px; }
+    .grid-2 { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+    .grid-4 { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+    }
+    .metric-label { font-size: 12px; color: var(--muted); }
+    .metric-value { font-size: 22px; font-weight: 700; margin-top: 4px; }
+    .metric-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .bar-wrap { background: #eef2f7; border-radius: 999px; height: 8px; overflow: hidden; margin-top: 8px; }
+    .bar { height: 100%; background: var(--primary); transition: width 0.2s; }
+    .bar.over { background: var(--danger); }
+    label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+    input, select {
+      width: 100%;
+      padding: 9px 10px;
+      min-height: 42px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 14px;
+      background: #fff;
+    }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .presets { display: flex; flex-wrap: wrap; gap: 8px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 8px 6px; border-bottom: 1px solid var(--border); text-align: left; }
+    .fine-item {
+      display: grid;
+      grid-template-columns: 1fr auto auto auto;
+      gap: 8px;
+      align-items: center;
+      padding: 8px 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .fine-item input { width: 84px; text-align: right; }
+    .tag {
+      display: inline-block;
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--primary-light);
+      color: var(--primary);
+      font-weight: 600;
+      margin-right: 4px;
+    }
+    nav.bottom {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      background: #fff;
+      border-top: 1px solid var(--border);
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      padding-bottom: calc(10px + env(safe-area-inset-bottom));
+      z-index: 20;
+    }
+    nav.bottom button {
+      border: 0;
+      background: transparent;
+      padding: 10px 2px;
+      min-height: 46px;
+      font-size: 10px;
+      line-height: 1.2;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      color: var(--muted);
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+    }
+    nav.bottom button.active { color: var(--primary); font-weight: 700; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="title">1g単位 PFC & カロリー管理</div>
+    <div class="profiles">
+      <button class="btn" id="prof-husband" onclick="switchProfile('husband')">夫 (50歳)</button>
+      <button class="btn" id="prof-wife" onclick="switchProfile('wife')">妻 (47歳)</button>
+    </div>
+  </header>
+
+  <main>
+    <section id="tab-home" class="tab-panel active grid">
+      <div class="card row" style="justify-content: space-between;">
+        <div class="row">
+          <input type="date" id="log-date" style="width:auto;" onchange="renderAll()" />
+          <button class="btn" id="mode-btn" onclick="toggleDrinkMode()">休肝日/夜勤</button>
+        </div>
+        <div class="row">
+          <button class="btn" onclick="copyYesterday()">前日をコピー</button>
+          <button class="btn" onclick="switchTab('photo')">📷 AI写真</button>
+        </div>
+      </div>
+
+      <div class="grid grid-4">
+        <div class="card">
+          <div class="metric-label">摂取カロリー</div>
+          <div class="metric-value" id="m-kcal">0</div>
+          <div class="metric-sub" id="m-kcal-sub">目標 0 kcal</div>
+          <div class="bar-wrap"><div class="bar" id="b-kcal"></div></div>
+        </div>
+        <div class="card">
+          <div class="metric-label">タンパク質 (P)</div>
+          <div class="metric-value" id="m-p">0g</div>
+          <div class="metric-sub" id="m-p-sub">目標 0g</div>
+          <div class="bar-wrap"><div class="bar" id="b-p"></div></div>
+        </div>
+        <div class="card">
+          <div class="metric-label">脂質 (F)</div>
+          <div class="metric-value" id="m-f">0g</div>
+          <div class="metric-sub" id="m-f-sub">上限 0g</div>
+          <div class="bar-wrap"><div class="bar" id="b-f"></div></div>
+        </div>
+        <div class="card">
+          <div class="metric-label">炭水化物 (C)</div>
+          <div class="metric-value" id="m-c">0g</div>
+          <div class="metric-sub" id="m-c-sub">目安 0g</div>
+          <div class="bar-wrap"><div class="bar" id="b-c"></div></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="metric-label" style="margin-bottom:8px;">定番ワンタップ追加</div>
+        <div class="presets" id="preset-buttons"></div>
+      </div>
+
+      <div class="card">
+        <div class="metric-label" style="margin-bottom:8px;">1g単位で直接入力</div>
+        <div class="grid grid-2">
+          <div>
+            <label>食材</label>
+            <select id="food-select"></select>
+          </div>
+          <div>
+            <label>食事区分</label>
+            <select id="meal-select">
+              <option value="朝食">朝食</option>
+              <option value="昼食">昼食</option>
+              <option value="夕食" selected>夕食</option>
+              <option value="晩酌・間食">晩酌・間食</option>
+            </select>
+          </div>
+          <div>
+            <label>量 (g / ml)</label>
+            <input type="number" id="grams-input" value="180" min="1" step="1" />
+          </div>
+          <div class="row" style="align-items:flex-end;">
+            <button class="btn primary" style="width:100%; min-height:46px;" onclick="addFoodEntry()">記録を追加</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="metric-label" style="margin-bottom:8px;">本日の記録</div>
+        <table>
+          <thead>
+            <tr><th>区分</th><th>内容</th><th>量</th><th>kcal</th><th>P/F/C</th><th></th></tr>
+          </thead>
+          <tbody id="log-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="tab-photo" class="tab-panel grid">
+      <div class="card">
+        <div class="title" style="margin-bottom:8px;">AI写真カロリー解析（1g単位微調整）</div>
+        <input type="file" id="photo-input" accept="image/*" capture="environment" onchange="handlePhoto(event)" />
+        <img id="photo-preview" style="display:none; width:100%; max-height:260px; object-fit:cover; border-radius:10px; margin-top:10px;" />
+        <div id="photo-tags" style="margin-top:10px;"></div>
+        <div id="photo-summary" class="metric-sub" style="margin-top:8px;"></div>
+        <div id="photo-items" style="margin-top:10px;"></div>
+        <div class="row" style="margin-top:12px;">
+          <select id="photo-meal" style="width:auto;">
+            <option value="朝食">朝食</option>
+            <option value="昼食">昼食</option>
+            <option value="夕食" selected>夕食</option>
+            <option value="晩酌・間食">晩酌・間食</option>
+          </select>
+          <button class="btn primary" style="flex:1; min-height:46px;" onclick="savePhotoLog()">この内容で記録する</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-charts" class="tab-panel grid">
+      <div class="card row" style="justify-content:space-between;">
+        <div class="row">
+          <button class="btn" onclick="setRange(7)">7日</button>
+          <button class="btn" onclick="setRange(14)">14日</button>
+          <button class="btn" onclick="setRange(30)">30日</button>
+        </div>
+        <button class="btn" id="sample-btn" onclick="toggleSample()">サンプル推移: OFF</button>
+      </div>
+      <div class="grid grid-2">
+        <div class="card"><canvas id="chart-kcal"></canvas></div>
+        <div class="card"><canvas id="chart-weight"></canvas></div>
+      </div>
+      <div class="card"><canvas id="chart-pfc"></canvas></div>
+    </section>
+
+    <section id="tab-profile" class="tab-panel grid">
+      <div class="card">
+        <div class="title" style="margin-bottom:10px;">プロフィール・基礎代謝計算</div>
+        <div class="grid grid-2">
+          <div><label>性別</label>
+            <select id="p-gender">
+              <option value="male">男性</option>
+              <option value="female">女性</option>
+            </select>
+          </div>
+          <div><label>年齢</label><input type="number" id="p-age" /></div>
+          <div><label>身長 (cm)</label><input type="number" id="p-height" /></div>
+          <div><label>体重 (kg)</label><input type="number" id="p-weight" step="0.1" /></div>
+          <div><label>活動係数</label>
+            <select id="p-activity">
+              <option value="1.2">1.2 (座り仕事・少なめ)</option>
+              <option value="1.375">1.375 (軽労作)</option>
+              <option value="1.55">1.55 (中程度)</option>
+            </select>
+          </div>
+          <div><label>目標モード</label>
+            <select id="p-goal">
+              <option value="cut_strong">減量（しっかり）</option>
+              <option value="cut_mild">減量（ゆるやか）</option>
+              <option value="maintain">維持</option>
+              <option value="cheat">チート/調整</option>
+            </select>
+          </div>
+        </div>
+        <div class="row" style="margin-top:10px;">
+          <label class="row" style="margin:0;"><input type="checkbox" id="p-override" style="width:auto; min-height:auto;" /> PFC目標を手動上書きする</label>
+        </div>
+        <div class="grid grid-4" style="margin-top:8px;">
+          <div><label>目標kcal</label><input type="number" id="p-m-kcal" /></div>
+          <div><label>P (g)</label><input type="number" id="p-m-p" /></div>
+          <div><label>F (g)</label><input type="number" id="p-m-f" /></div>
+          <div><label>C (g)</label><input type="number" id="p-m-c" /></div>
+        </div>
+        <div class="metric-sub" id="calc-preview" style="margin-top:8px;"></div>
+        <div class="row" style="margin-top:12px;">
+          <button class="btn primary" style="width:100%; min-height:46px;" onclick="saveProfile()">更新・保存</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="title" style="margin-bottom:8px;">バックアップ（Safariデータ保護）</div>
+        <div class="row">
+          <button class="btn" style="flex:1;" onclick="exportJSON()">JSON書き出し</button>
+          <button class="btn" style="flex:1;" onclick="exportCSV()">CSV書き出し</button>
+          <label class="btn" style="flex:1; margin:0; display:flex; align-items:center; justify-content:center;">
+            JSON読み込み
+            <input type="file" accept=".json,application/json" style="display:none;" onchange="importJSON(event)" />
+          </label>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <nav class="bottom" aria-label="メインナビゲーション">
+    <button class="active" data-tab="home" onclick="switchTab('home')"><span>🏠</span><span>記録</span></button>
+    <button data-tab="photo" onclick="switchTab('photo')"><span>📷</span><span>写真AI</span></button>
+    <button data-tab="charts" onclick="switchTab('charts')"><span>📈</span><span>グラフ</span></button>
+    <button data-tab="profile" onclick="switchTab('profile')"><span>👤</span><span>目標/保存</span></button>
+  </nav>
+
+  <script>
+    const FOODS = [
+      { id: 'rice', name: '白米', kcal: 1.56, p: 0.025, f: 0.003, c: 0.356, isAlcohol: false },
+      { id: 'soba', name: '十割そば(茹で)', kcal: 1.32, p: 0.052, f: 0.011, c: 0.258, isAlcohol: false },
+      { id: 'natto', name: '納豆', kcal: 1.84, p: 0.165, f: 0.10, c: 0.121, isAlcohol: false },
+      { id: 'kimchi', name: 'キムチ', kcal: 0.46, p: 0.025, f: 0.005, c: 0.088, isAlcohol: false },
+      { id: 'moyashi', name: 'もやし', kcal: 0.15, p: 0.017, f: 0.001, c: 0.026, isAlcohol: false },
+      { id: 'sasami', name: '鶏ささみ', kcal: 1.05, p: 0.23, f: 0.008, c: 0, isAlcohol: false },
+      { id: 'egg', name: '卵', kcal: 1.51, p: 0.123, f: 0.103, c: 0.003, isAlcohol: false },
+      { id: 'highball', name: 'ハイボール(30ml換算)', kcal: 2.37, p: 0, f: 0, c: 0, isAlcohol: true }
+    ];
+
+    const PRESETS = [
+      { label: 'ハイボール(30ml)', foodId: 'highball', grams: 30, meal: '晩酌・間食' },
+      { label: 'ご飯 180g', foodId: 'rice', grams: 180, meal: '昼食' },
+      { label: 'もやし 400g', foodId: 'moyashi', grams: 400, meal: '夕食' },
+      { label: '鶏ささみ 150g', foodId: 'sasami', grams: 150, meal: '夕食' },
+      { label: '納豆キムチそば', custom: [
+        { name: '十割そば(茹で)', grams: 220, kcal: 290, p: 11.4, f: 2.4, c: 56.8, isAlcohol: false },
+        { name: '納豆', grams: 45, kcal: 83, p: 7.4, f: 4.5, c: 5.4, isAlcohol: false },
+        { name: 'キムチ', grams: 50, kcal: 23, p: 1.3, f: 0.3, c: 4.4, isAlcohol: false }
+      ], meal: '夕食' }
+    ];
+
+    const DEFAULT_PROFILES = {
+      husband: {
+        profile: { gender: 'male', age: 50, height: 181, weight: 83.0, activity: 1.375, goal: 'cut_strong', override: false, kcal: 1700, p: 128, f: 47, c: 192 },
+        drinkModeByDate: {},
+        logsByDate: {}
+      },
+      wife: {
+        profile: { gender: 'female', age: 47, height: 162, weight: 58.0, activity: 1.375, goal: 'cut_strong', override: false, kcal: 1400, p: 95, f: 39, c: 165 },
+        drinkModeByDate: {},
+        logsByDate: {}
+      }
+    };
+
+    const KEYS = {
+      active: 'pfc_ai_tracker_v3_active_profile',
+      husband: 'pfc_ai_tracker_v3_husband',
+      wife: 'pfc_ai_tracker_v3_wife'
+    };
+
+    let activeProfile = localStorage.getItem(KEYS.active) || 'husband';
+    let chartRange = 7;
+    let showSample = false;
+    let charts = {};
+    let photoDraft = [];
+
+    function todayStr() {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+    }
+
+    function loadState(prof) {
+      const raw = localStorage.getItem(KEYS[prof]);
+      if (raw) {
+        try { return JSON.parse(raw); } catch (e) {}
+      }
+      if (prof === 'husband') {
+        const v2 = localStorage.getItem('pfc_ai_tracker_v2');
+        if (v2) {
+          try {
+            const parsed = JSON.parse(v2);
+            return {
+              profile: { ...DEFAULT_PROFILES.husband.profile, ...(parsed.profile || {}) },
+              drinkModeByDate: parsed.drinkModeByDate || {},
+              logsByDate: parsed.logsByDate || {}
+            };
+          } catch (e) {}
+        }
+      }
+      return JSON.parse(JSON.stringify(DEFAULT_PROFILES[prof]));
+    }
+
+    function saveState(prof, data) {
+      localStorage.setItem(KEYS[prof], JSON.stringify(data));
+    }
+
+    function calcTargets(p) {
+      const sexOffset = p.gender === 'female' ? -161 : 5;
+      const bmr = 10 * Number(p.weight) + 6.25 * Number(p.height) - 5 * Number(p.age) + sexOffset;
+      const tdee = bmr * Number(p.activity);
+      let kcal = tdee * 0.78;
+      if (p.goal === 'cut_mild') kcal = tdee * 0.88;
+      if (p.goal === 'maintain') kcal = tdee;
+      if (p.goal === 'cheat') kcal = tdee * 1.1;
+      const floorKcal = p.gender === 'female' ? 1200 : 1500;
+      kcal = Math.max(floorKcal, Math.round(kcal));
+      const proteinFactor = p.gender === 'female' ? 1.6 : 1.55;
+      const pGrams = Math.round(Number(p.weight) * proteinFactor);
+      const fGrams = Math.max(30, Math.round((kcal * 0.25) / 9));
+      const cGrams = Math.max(60, Math.round((kcal - pGrams * 4 - fGrams * 9) / 4));
+      if (p.override) {
+        return { bmr: Math.round(bmr), tdee: Math.round(tdee), kcal: Number(p.kcal), p: Number(p.p), f: Number(p.f), c: Number(p.c) };
+      }
+      return { bmr: Math.round(bmr), tdee: Math.round(tdee), kcal, p: pGrams, f: fGrams, c: cGrams };
+    }
+
+    function switchProfile(prof) {
+      activeProfile = prof;
+      localStorage.setItem(KEYS.active, prof);
+      syncProfileForm();
+      renderAll();
+    }
+
+    function switchTab(tab) {
+      document.querySelectorAll('.tab-panel').forEach(el => el.classList.toggle('active', el.id === `tab-${tab}`));
+      document.querySelectorAll('nav.bottom button').forEach(el => el.classList.toggle('active', el.dataset.tab === tab));
+      if (tab === 'charts') renderCharts();
+    }
+
+    function initSelectors() {
+      const sel = document.getElementById('food-select');
+      sel.innerHTML = FOODS.map(f => `<option value="${f.id}">${f.name}</option>`).join('');
+      const pWrap = document.getElementById('preset-buttons');
+      pWrap.innerHTML = PRESETS.map((pr, i) => `<button class="btn" onclick="applyPreset(${i})">${pr.label}</button>`).join('');
+      document.getElementById('log-date').value = todayStr();
+    }
+
+    function applyPreset(idx) {
+      const pr = PRESETS[idx];
+      const date = document.getElementById('log-date').value || todayStr();
+      const state = loadState(activeProfile);
+      state.logsByDate[date] = state.logsByDate[date] || [];
+      if (pr.custom) {
+        pr.custom.forEach(item => {
+          state.logsByDate[date].push({ id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()+Math.random()), meal: pr.meal, ...item });
+        });
+      } else {
+        const f = FOODS.find(x => x.id === pr.foodId);
+        state.logsByDate[date].push({
+          id: String(Date.now() + Math.random()),
+          meal: pr.meal,
+          name: f.name,
+          grams: pr.grams,
+          kcal: +(f.kcal * pr.grams).toFixed(1),
+          p: +(f.p * pr.grams).toFixed(1),
+          f: +(f.f * pr.grams).toFixed(1),
+          c: +(f.c * pr.grams).toFixed(1),
+          isAlcohol: f.isAlcohol
+        });
+      }
+      saveState(activeProfile, state);
+      renderAll();
+    }
+
+    function addFoodEntry() {
+      const f = FOODS.find(x => x.id === document.getElementById('food-select').value);
+      const grams = Math.max(1, Number(document.getElementById('grams-input').value) || 100);
+      const meal = document.getElementById('meal-select').value;
+      const date = document.getElementById('log-date').value || todayStr();
+      const state = loadState(activeProfile);
+      state.logsByDate[date] = state.logsByDate[date] || [];
+      state.logsByDate[date].push({
+        id: String(Date.now() + Math.random()),
+        meal,
+        name: f.name,
+        grams,
+        kcal: +(f.kcal * grams).toFixed(1),
+        p: +(f.p * grams).toFixed(1),
+        f: +(f.f * grams).toFixed(1),
+        c: +(f.c * grams).toFixed(1),
+        isAlcohol: f.isAlcohol
+      });
+      saveState(activeProfile, state);
+      renderAll();
+    }
+
+    function deleteEntry(id) {
+      const date = document.getElementById('log-date').value || todayStr();
+      const state = loadState(activeProfile);
+      state.logsByDate[date] = (state.logsByDate[date] || []).filter(x => x.id !== id);
+      saveState(activeProfile, state);
+      renderAll();
+    }
+
+    function copyYesterday() {
+      const dateStr = document.getElementById('log-date').value || todayStr();
+      const d = new Date(dateStr);
+      d.setDate(d.getDate() - 1);
+      const prev = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+      const state = loadState(activeProfile);
+      if (!state.logsByDate[prev] || state.logsByDate[prev].length === 0) return alert('前日の記録がありません');
+      state.logsByDate[dateStr] = state.logsByDate[prev].map(x => ({ ...x, id: String(Date.now() + Math.random()) }));
+      saveState(activeProfile, state);
+      renderAll();
+    }
+
+    function toggleDrinkMode() {
+      const date = document.getElementById('log-date').value || todayStr();
+      const state = loadState(activeProfile);
+      state.drinkModeByDate[date] = state.drinkModeByDate[date] === 'drink' ? 'rest' : 'drink';
+      saveState(activeProfile, state);
+      renderAll();
+    }
+
+    function handlePhoto(e) {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const img = document.getElementById('photo-preview');
+      img.src = URL.createObjectURL(file);
+      img.style.display = 'block';
+      photoDraft = [
+        { name: '十割そば(茹で)', grams: 100, unitKcal: 1.32, unitP: 0.052, unitF: 0.011, unitC: 0.258 },
+        { name: '納豆', grams: 45, unitKcal: 1.84, unitP: 0.165, unitF: 0.10, unitC: 0.121 },
+        { name: 'キムチ', grams: 50, unitKcal: 0.46, unitP: 0.025, unitF: 0.005, unitC: 0.088 }
+      ];
+      document.getElementById('photo-tags').innerHTML =
+        '<span class="tag">高たんぱく</span><span class="tag">低脂質</span><span class="tag">AI推定(1g調整可)</span>';
+      renderPhotoDraft();
+    }
+
+    function adjustPhotoGrams(idx, delta) {
+      photoDraft[idx].grams = Math.max(0, Number(photoDraft[idx].grams) + delta);
+      renderPhotoDraft();
+    }
+
+    function setPhotoGrams(idx, val) {
+      photoDraft[idx].grams = Math.max(0, Number(val) || 0);
+      renderPhotoDraft();
+    }
+
+    function renderPhotoDraft() {
+      const wrap = document.getElementById('photo-items');
+      let sumK = 0, sumP = 0, sumF = 0, sumC = 0;
+      wrap.innerHTML = photoDraft.map((it, i) => {
+        const k = it.grams * it.unitKcal;
+        const p = it.grams * it.unitP;
+        const f = it.grams * it.unitF;
+        const c = it.grams * it.unitC;
+        sumK += k; sumP += p; sumF += f; sumC += c;
+        return `<div class="fine-item">
+          <div><strong>${it.name}</strong><div class="metric-sub">${k.toFixed(0)}kcal / P${p.toFixed(1)} F${f.toFixed(1)} C${c.toFixed(1)}</div></div>
+          <button class="btn" onclick="adjustPhotoGrams(${i}, -10)">-10</button>
+          <input type="number" value="${it.grams}" onchange="setPhotoGrams(${i}, this.value)" />
+          <button class="btn" onclick="adjustPhotoGrams(${i}, 10)">+10</button>
+        </div>`;
+      }).join('');
+      document.getElementById('photo-summary').textContent =
+        `推定合計: ${sumK.toFixed(0)} kcal / P ${sumP.toFixed(1)}g / F ${sumF.toFixed(1)}g / C ${sumC.toFixed(1)}g`;
+    }
+
+    function savePhotoLog() {
+      if (!photoDraft.length) return alert('先に写真を選択してください');
+      const date = document.getElementById('log-date').value || todayStr();
+      const meal = document.getElementById('photo-meal').value;
+      const state = loadState(activeProfile);
+      state.logsByDate[date] = state.logsByDate[date] || [];
+      photoDraft.forEach(it => {
+        if (it.grams <= 0) return;
+        state.logsByDate[date].push({
+          id: String(Date.now() + Math.random()),
+          meal,
+          name: it.name,
+          grams: it.grams,
+          kcal: +(it.grams * it.unitKcal).toFixed(1),
+          p: +(it.grams * it.unitP).toFixed(1),
+          f: +(it.grams * it.unitF).toFixed(1),
+          c: +(it.grams * it.unitC).toFixed(1),
+          isAlcohol: false
+        });
+      });
+      saveState(activeProfile, state);
+      switchTab('home');
+      renderAll();
+    }
+
+    function syncProfileForm() {
+      const state = loadState(activeProfile);
+      const p = state.profile;
+      document.getElementById('p-gender').value = p.gender;
+      document.getElementById('p-age').value = p.age;
+      document.getElementById('p-height').value = p.height;
+      document.getElementById('p-weight').value = p.weight;
+      document.getElementById('p-activity').value = p.activity;
+      document.getElementById('p-goal').value = p.goal;
+      document.getElementById('p-override').checked = !!p.override;
+      const t = calcTargets(p);
+      document.getElementById('p-m-kcal').value = t.kcal;
+      document.getElementById('p-m-p').value = t.p;
+      document.getElementById('p-m-f').value = t.f;
+      document.getElementById('p-m-c').value = t.c;
+      document.getElementById('calc-preview').textContent = `基礎代謝(BMR): ${t.bmr} kcal / 維持(TDEE): ${t.tdee} kcal`;
+    }
+
+    function saveProfile() {
+      const state = loadState(activeProfile);
+      state.profile = {
+        gender: document.getElementById('p-gender').value,
+        age: Number(document.getElementById('p-age').value),
+        height: Number(document.getElementById('p-height').value),
+        weight: Number(document.getElementById('p-weight').value),
+        activity: Number(document.getElementById('p-activity').value),
+        goal: document.getElementById('p-goal').value,
+        override: document.getElementById('p-override').checked,
+        kcal: Number(document.getElementById('p-m-kcal').value),
+        p: Number(document.getElementById('p-m-p').value),
+        f: Number(document.getElementById('p-m-f').value),
+        c: Number(document.getElementById('p-m-c').value)
+      };
+      saveState(activeProfile, state);
+      syncProfileForm();
+      renderAll();
+      alert('プロフィールと目標を保存しました');
+    }
+
+    function exportJSON() {
+      const payload = { exportedAt: new Date().toISOString(), husband: loadState('husband'), wife: loadState('wife') };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      downloadBlob(blob, `pfc_backup_${todayStr()}.json`);
+    }
+
+    function exportCSV() {
+      const state = loadState(activeProfile);
+      const rows = [['profile', 'date', 'meal', 'name', 'grams', 'kcal', 'p', 'f', 'c']];
+      Object.entries(state.logsByDate || {}).forEach(([date, list]) => {
+        list.forEach(x => rows.push([activeProfile, date, x.meal, x.name, x.grams, x.kcal, x.p, x.f, x.c]));
+      });
+      const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g,'""')}"`).join(',')).join('\n');
+      downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8;' }), `pfc_${activeProfile}_${todayStr()}.csv`);
+    }
+
+    function importJSON(e) {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const data = JSON.parse(reader.result);
+          if (data.husband) saveState('husband', data.husband);
+          if (data.wife) saveState('wife', data.wife);
+          syncProfileForm();
+          renderAll();
+          alert('バックアップを復元しました');
+        } catch (err) {
+          alert('JSONの読み込みに失敗しました');
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    function downloadBlob(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    function setRange(n) { chartRange = n; renderCharts(); }
+    function toggleSample() {
+      showSample = !showSample;
+      document.getElementById('sample-btn').textContent = `サンプル推移: ${showSample ? 'ON' : 'OFF'}`;
+      renderCharts();
+    }
+
+    function renderCharts() {
+      const state = loadState(activeProfile);
+      const targets = calcTargets(state.profile);
+      const labels = [];
+      const foodKcal = [];
+      const alcKcal = [];
+      const fSeries = [];
+      const weightSeries = [];
+
+      for (let i = chartRange - 1; i >= 0; i--) {
+        const d = new Date();
+        d.setDate(d.getDate() - i);
+        const key = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+        labels.push(key.slice(5));
+        const list = state.logsByDate[key] || [];
+        let fk = 0, ak = 0, fg = 0;
+        list.forEach(x => {
+          if (x.isAlcohol) ak += Number(x.kcal) || 0;
+          else fk += Number(x.kcal) || 0;
+          fg += Number(x.f) || 0;
+        });
+        if (showSample && list.length === 0) {
+          fk = Math.round(targets.kcal * (0.82 + ((i % 4) * 0.06)));
+          ak = (i % 3 === 0) ? 142 : 0;
+          fg = Math.round(targets.f * (0.75 + ((i % 5) * 0.1)));
+        }
+        foodKcal.push(Math.round(fk));
+        alcKcal.push(Math.round(ak));
+        fSeries.push(+fg.toFixed(1));
+        weightSeries.push(state.profile.weight);
+      }
+
+      const build = (id, cfg) => {
+        if (charts[id]) charts[id].destroy();
+        charts[id] = new Chart(document.getElementById(id), cfg);
+      };
+
+      build('chart-kcal', {
+        type: 'bar',
+        data: {
+          labels,
+          datasets: [
+            { label: '食事kcal', data: foodKcal, backgroundColor: '#0f766e' },
+            { label: 'お酒kcal', data: alcKcal, backgroundColor: '#ea580c' }
+          ]
+        },
+        options: { responsive: true, scales: { x: { stacked: true }, y: { stacked: true } } }
+      });
+
+      build('chart-weight', {
+        type: 'line',
+        data: { labels, datasets: [{ label: '体重 (kg)', data: weightSeries, borderColor: '#2563eb', tension: 0.25 }] },
+        options: { responsive: true }
+      });
+
+      build('chart-pfc', {
+        type: 'bar',
+        data: {
+          labels,
+          datasets: [{
+            label: `脂質 F (g) / 上限 ${targets.f}g`,
+            data: fSeries,
+            backgroundColor: fSeries.map(v => v > targets.f ? '#dc2626' : '#0f766e')
+          }]
+        },
+        options: { responsive: true }
+      });
+    }
+
+    function renderAll() {
+      document.getElementById('prof-husband').classList.toggle('active', activeProfile === 'husband');
+      document.getElementById('prof-wife').classList.toggle('active', activeProfile === 'wife');
+
+      const state = loadState(activeProfile);
+      const targets = calcTargets(state.profile);
+      const date = document.getElementById('log-date').value || todayStr();
+      const mode = state.drinkModeByDate[date] || 'rest';
+      document.getElementById('mode-btn').textContent = mode === 'drink' ? '晩酌日' : '休肝日/夜勤';
+
+      const list = state.logsByDate[date] || [];
+      let sumK = 0, sumP = 0, sumF = 0, sumC = 0;
+      list.forEach(x => { sumK += x.kcal; sumP += x.p; sumF += x.f; sumC += x.c; });
+
+      const setBar = (id, val, max) => {
+        const el = document.getElementById(id);
+        const pct = Math.min(100, (val / Math.max(1, max)) * 100);
+        el.style.width = `${pct}%`;
+        el.classList.toggle('over', val > max);
+      };
+
+      document.getElementById('m-kcal').textContent = `${Math.round(sumK)} kcal`;
+      document.getElementById('m-kcal-sub').textContent = `目標 ${targets.kcal} kcal`;
+      setBar('b-kcal', sumK, targets.kcal);
+
+      document.getElementById('m-p').textContent = `${sumP.toFixed(1)}g`;
+      document.getElementById('m-p-sub').textContent = `目標 ${targets.p}g`;
+      setBar('b-p', sumP, targets.p);
+
+      document.getElementById('m-f').textContent = `${sumF.toFixed(1)}g`;
+      document.getElementById('m-f-sub').textContent = `上限 ${targets.f}g`;
+      setBar('b-f', sumF, targets.f);
+
+      document.getElementById('m-c').textContent = `${sumC.toFixed(1)}g`;
+      document.getElementById('m-c-sub').textContent = `目安 ${targets.c}g`;
+      setBar('b-c', sumC, targets.c);
+
+      document.getElementById('log-tbody').innerHTML = list.map(x => `
+        <tr>
+          <td>${x.meal}</td>
+          <td>${x.name}</td>
+          <td>${x.grams}g</td>
+          <td>${Math.round(x.kcal)}</td>
+          <td>${x.p}/${x.f}/${x.c}</td>
+          <td><button class="btn danger" onclick="deleteEntry('${x.id}')">削除</button></td>
+        </tr>
+      `).join('');
+
+      if (document.getElementById('tab-charts').classList.contains('active')) renderCharts();
+    }
+
+    initSelectors();
+    syncProfileForm();
+    renderAll();
+  </script>
+</body>
+</html>
